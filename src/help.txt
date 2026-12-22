@@ -1,0 +1,14 @@
+Pass the Crumbs — source-checked shared memory
+crumbs save [--type KIND] [--key SUBJECT] [--tag LABEL] [--agent NAME] [--evidence TEXT] [--confidence LABEL] [--task ID] 'fact' FILE...
+crumbs find [words...] [--type KIND] [--limit N] [--offset N] [--max-bytes N] [--json]
+crumbs show ID... | stale | history ID | protect ID | unprotect ID
+crumbs replace ID VERSION 'updated fact' FILE... | restore ID VERSION OLD_VERSION
+crumbs forget ID | stats | doctor | gc | policy LIMIT
+crumbs handoff save --task ID --summary TEXT [--completed TEXT] [--next TEXT] [--blocked TEXT] [--decision TEXT] [--failed TEXT] [FILE...]
+crumbs resume [TASK] [--id ID]
+crumbs web 'query' [HTTPS_URL 'finding'] | web sources [words...]
+crumbs web search 'query' [--online] | web fetch URL | web refresh ID
+crumbs export FILE | import FILE [--apply] | migrate [--apply]
+crumbs mcp
+Kinds: fact, architecture, command, failure, discovery, hypothesis, decision.
+Plaintext. Do not store secrets. Only web fetch, refresh and online search use the network.

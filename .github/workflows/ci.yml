@@ -50,6 +50,9 @@ jobs:
       - name: Build release
         run: cargo build --release --locked
 
+      - name: Verify MCP stdio
+        run: python3 scripts/check-mcp.py target/release/crumbs
+
   cross-platform:
     name: build check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

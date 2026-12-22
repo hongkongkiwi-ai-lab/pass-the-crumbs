@@ -108,13 +108,231 @@ fn web_exact_and_expiring() {
     assert!(ok(&r, &["web", "Rust"]).contains("No current"));
     let file = fs::read_dir(d.path().join("data"))
         .unwrap()
-        .next()
+        .find(|e| {
+            e.as_ref()
+                .unwrap()
+                .path()
+                .extension()
+                .is_some_and(|x| x == "sqlite")
+        })
         .unwrap()
         .unwrap()
         .path();
     rusqlite::Connection::open(file)
         .unwrap()
-        .execute("UPDATE notes SET ts = ts - 3601", [])
+        .execute(
+            "UPDATE entries SET expires = 0, data=json_set(data,'$.expires',0)",
+            [],
+        )
         .unwrap();
     assert!(ok(&r, &["web", "rust"]).contains("No current"));
+}
+
+#[test]
+fn stable_ids_optimistic_versions_and_protection() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    for _ in 0..2 {
+        assert_eq!(ok(&p, &["save", "verify", "build plan"]).trim(), "Saved #1");
+    }
+    ok(&p, &["replace", "1", "1", "revised", "build plan"]);
+    assert!(
+        !run(&p, &["replace", "1", "1", "clobber", "build plan"])
+            .status
+            .success()
+    );
+    assert!(ok(&p, &["history", "1"]).contains("verify"));
+    ok(&p, &["restore", "1", "2", "1"]);
+    assert!(ok(&p, &["show", "1"]).contains("verify"));
+    ok(&p, &["protect", "1"]);
+    assert!(ok(&p, &["forget", "1"]).contains("Removed 0"));
+    ok(&p, &["unprotect", "1"]);
+    assert!(ok(&p, &["forget", "1"]).contains("Removed 1"));
+}
+#[test]
+fn exact_web_and_title_coexist() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    ok(&p, &["web", "rust", "https://example.org", "researched"]);
+    ok(
+        &p,
+        &[
+            "web",
+            "--type",
+            "citation",
+            "rust",
+            "https://example.org",
+            "title",
+        ],
+    );
+    let s = ok(&p, &["web", "rust"]);
+    assert!(s.contains("title") && s.contains("researched"));
+}
+#[test]
+fn isolation_and_handoff() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    let q = d.path().join("linked");
+    git(&p, &["worktree", "add", "--detach", "../linked"]);
+    ok(
+        &p,
+        &[
+            "handoff",
+            "save",
+            "--task",
+            "TASK-1",
+            "--summary",
+            "working",
+            "--next",
+            "verify",
+            "build plan",
+        ],
+    );
+    assert!(ok(&p, &["resume", "TASK-1"]).contains("verify"));
+    assert!(ok(&q, &["resume", "TASK-1"]).contains("No current"));
+    fs::write(q.join("build plan"), "drift").unwrap();
+    let h = ok(&q, &["resume", "--id", "1"]);
+    assert!(h.contains("other_tree=true") && h.contains("changed"));
+}
+#[test]
+fn pagination_stale_and_budget() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    for s in ["one", "two"] {
+        ok(&p, &["save", s, "build plan"]);
+    }
+    let result = ok(
+        &p,
+        &[
+            "find",
+            "--json",
+            "--limit",
+            "1",
+            "--offset",
+            "1",
+            "--max-bytes",
+            "300",
+        ],
+    );
+    assert!(result.len() <= 300 && result.contains("one"));
+    assert!(!run(&p, &["find", "--max-bytes", "10"]).status.success());
+    fs::write(p.join("build plan"), "change").unwrap();
+    assert!(ok(&p, &["stale"]).contains("changed"));
+    assert!(!ok(&p, &["show", "1"]).contains("one"));
+}
+#[test]
+fn different_ttls_and_concurrent_clients() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    ok(&p, &["policy", "20"]);
+    ok(&p, &["save", "durable", "build plan"]);
+    let writers: Vec<_> = (0..8)
+        .map(|i| {
+            let path = p.clone();
+            std::thread::spawn(move || ok(&path, &["save", &format!("writer-{i}"), "build plan"]))
+        })
+        .collect();
+    for w in writers {
+        w.join().unwrap();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let o = Command::new(env!("CARGO_BIN_EXE_crumbs"))
+        .current_dir(&p)
+        .env("CRUMBS_DIR", d.path().join("data"))
+        .env("CRUMBS_NOTE_TTL", "1")
+        .env("CRUMBS_LIMIT", "1")
+        .args(["find", "durable"])
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    assert!(ok(&p, &["find", "durable"]).contains("durable"));
+    assert!(ok(&p, &["stats"]).starts_with("9 "));
+}
+#[test]
+fn export_import_preview_and_idempotence() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    ok(&p, &["save", "transfer", "build plan"]);
+    ok(&p, &["export", "out.json"]);
+    ok(&p, &["forget", "1"]);
+    ok(&p, &["import", "out.json"]);
+    assert!(ok(&p, &["stats"]).starts_with("0 "));
+    for _ in 0..2 {
+        ok(&p, &["import", "out.json", "--apply"]);
+    }
+    assert!(ok(&p, &["stats"]).starts_with("1 "));
+    fs::write(p.join("out.json"), "{}").unwrap();
+    assert!(!run(&p, &["import", "out.json", "--apply"]).status.success());
+    assert!(ok(&p, &["find"]).contains("transfer"));
+}
+#[test]
+fn legacy_migration_with_original_ids() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    let data = d.path().join("data");
+    fs::create_dir(&data).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&data, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let hash = blake3::hash(
+        p.join(".git")
+            .canonicalize()
+            .unwrap()
+            .as_os_str()
+            .as_encoded_bytes(),
+    );
+    let file = data.join(format!("git-{hash}.sqlite"));
+    let db = rusqlite::Connection::open(&file).unwrap();
+    db.execute_batch("CREATE TABLE notes(id INTEGER PRIMARY KEY,query TEXT,link TEXT,body TEXT,src TEXT,rev TEXT,ts INTEGER);
+ INSERT INTO notes VALUES(37,'q','https://example.org','legacy','{}','',unixepoch())").unwrap();
+    drop(db);
+    assert!(ok(&p, &["web", "q"]).contains("#37"));
+    assert!(ok(&p, &["show", "37"]).contains("legacy"));
+}
+#[test]
+fn explicit_keys_flag_alternatives() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    for s in ["alpha", "beta"] {
+        ok(&p, &["save", "--key", "build", s, "build plan"]);
+    }
+    let raw = ok(&p, &["find", "--key", "build", "--json"]);
+    let entries: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["competing"], true);
+}
+#[test]
+fn offline_by_default() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    assert!(ok(&p, &["web", "search", "local-only"]).contains("No current"));
+    for u in [
+        "https://127.0.0.1/",
+        "https://[::1]/",
+        "https://example.org:1111/",
+        "https://example.org/?token=x",
+    ] {
+        assert!(!run(&p, &["web", "fetch", u]).status.success());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn public_cache_reuses_fresh_pages_offline() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    ok(&p, &["doctor"]);
+    let file = fs::read_dir(d.path().join("data"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|x| x == "sqlite"))
+        .unwrap();
+    let db = rusqlite::Connection::open(file).unwrap();
+    db.execute("INSERT INTO pages VALUES('https://example.org/','fixture','','',unixepoch()+300,unixepoch())",[]).unwrap();
+    assert_eq!(
+        ok(&p, &["web", "fetch", "https://example.org"]).trim(),
+        "[cached] fixture"
+    );
 }
