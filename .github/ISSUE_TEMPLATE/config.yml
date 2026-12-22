@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/hongkongkiwi-ai-lab/pass-the-crumbs/security/advisories/new
+    about: Report security vulnerabilities privately. Never post notes, tokens, or private paths in public issues.

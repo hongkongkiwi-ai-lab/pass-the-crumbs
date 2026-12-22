@@ -1,0 +1,23 @@
+name: Bug report
+description: Report unexpected behaviour with a minimal, redacted example
+labels: [bug]
+body:
+  - type: input
+    id: versions
+    attributes:
+      label: OS, crumbs --version and git --version
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: Use a disposable repository. Omit private notes, paths, tokens and URLs.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual results
+    validations:
+      required: true

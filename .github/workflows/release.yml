@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. v1.0.0"
+        required: true
+        type: string
+      publish:
+        description: "Publish/update the GitHub Release and crate"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  skill:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Package standalone skill
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]]
+          mkdir -p skill/pass-the-crumbs
+          cp skills/pass-the-crumbs/SKILL.md LICENSE skill/pass-the-crumbs/
+          tar -czf "pass-the-crumbs-$TAG-skill.tar.gz" -C skill pass-the-crumbs
+      # The shared publisher downloads all workflow artifacts before checksumming.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pass-the-crumbs-skill
+          path: pass-the-crumbs-*-skill.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: skill
+    uses: hongkongkiwi-ai-lab/.github/.github/workflows/release-rust.yml@b7e38ec0132b4f00521c144fd923b70899433507
+    with:
+      tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      package-dir: .
+      artifact-name: pass-the-crumbs
+      linux-libc: gnu
+      verify-changelog: true
+      publish: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+    permissions:
+      contents: write
+
+  publish-crate:
+    name: Package and publish crate
+    needs: release
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Package .crate archive and upload to GitHub Release
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          cargo package --locked
+          CRATE="target/package/pass-the-crumbs-${VERSION}.crate"
+          test -f "$CRATE"
+          (cd target/package && sha256sum "pass-the-crumbs-${VERSION}.crate" > "pass-the-crumbs-${VERSION}.crate.sha256")
+          gh release upload "$TAG" "$CRATE" "target/package/pass-the-crumbs-${VERSION}.crate.sha256" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Uploaded \`pass-the-crumbs-${VERSION}.crate\` and checksum to release \`${TAG}\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish to crates.io
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          status=$(curl -sS -A "pass-the-crumbs-release (https://github.com/${GITHUB_REPOSITORY})" \
+            -o /dev/null -w "%{http_code}" \
+            "https://crates.io/api/v1/crates/pass-the-crumbs/${VERSION}")
+          if [ "$status" = "200" ]; then
+            echo "pass-the-crumbs ${VERSION} is already published on crates.io; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "CARGO_REGISTRY_TOKEN is not configured; skipping crates.io publish." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cargo publish --locked
+          echo "Published \`pass-the-crumbs ${VERSION}\` to crates.io." >> "$GITHUB_STEP_SUMMARY"
