@@ -20,7 +20,7 @@ Edit the benchmark and the note disappears from searches in that worktree. Resto
 Use Git 2.31+ on your PATH. Pick one installation method.
 
 ```sh
-brew install hongkongkiwi-ai-lab/pass-the-crumbs/pass-the-crumbs
+brew install hongkongkiwi-ai-lab/tap/pass-the-crumbs
 # or with stable Rust
 cargo install pass-the-crumbs --locked
 # or from a checkout
