@@ -37,5 +37,8 @@ VOLUME ["/data/crumbs", "/workspace"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${MCP_PORT}/health" >/dev/null || exit 1
 
+# Binding to 0.0.0.0 requires passing MCP_API_KEY (or explicitly opting in with
+# MCP_ALLOW_UNAUTHENTICATED=1) at container startup, plus MCP_ALLOWED_HOSTS if
+# accessed via a non-loopback Host header.
 ENTRYPOINT ["crumbs"]
 CMD ["mcp", "--transport", "http", "--host", "0.0.0.0", "--port", "8080"]

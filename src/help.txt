@@ -9,7 +9,7 @@ crumbs resume [TASK] [--id ID]
 crumbs web 'query' [HTTPS_URL 'finding'] | web sources [words...]
 crumbs web search 'query' [--online] | web fetch URL | web refresh ID
 crumbs export FILE | import FILE [--apply] | migrate [--apply]
-crumbs mcp [--transport stdio|http] [--host HOST] [--port PORT] [--api-key KEY]
+crumbs mcp [--transport stdio|http] [--host HOST] [--port PORT] [--api-key KEY] [--allow-unauthenticated] [--allowed-hosts CSV] [--allowed-origins CSV]
 Global flags: [--proxy URL] [--no-proxy LIST] (overrides MCP_PROXY/HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/SOCKS_PROXY/NO_PROXY)
 Kinds: fact, architecture, command, failure, discovery, hypothesis, decision.
 Plaintext. Do not store secrets. Only web fetch, refresh and online search use the network.
