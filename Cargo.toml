@@ -21,6 +21,7 @@ harness = false
 
 [dependencies]
 anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 blake3 = "1"
 dirs = "6"
 rusqlite = { version = "0.44", features = ["bundled"] }
@@ -29,8 +30,9 @@ url = "2"
 
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
-rmcp = { version = "3.16", default-features = false, features = ["macros","server","transport-io"] }
-tokio = { version = "1", features = ["rt","io-std","process"] }
+rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io", "transport-streamable-http-server"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "io-std", "net", "process", "signal"] }
+tokio-util = "0.7"
 httpdate = "1"
 
 [dev-dependencies]

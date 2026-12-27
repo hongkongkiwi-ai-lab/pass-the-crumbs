@@ -102,14 +102,83 @@ Use `--full` for complete results or explicit inspection of stale text. Retrieva
 - `crumbs web search 'rust sqlite'` is offline. Add `--online` to invoke [Daedra](https://github.com/dirmacs/daedra) on a cache miss. Install it separately with `cargo install daedra --locked`. The query goes to external search providers. Daedra has its own configuration and cache.
 - `crumbs web --type citation 'query' https://example.org 'Title'` keeps a title separate from researched findings. `crumbs web sources example` lists matching references.
 - `crumbs web fetch https://docs.rs/` uses curl to retrieve public UTF-8 text or JSON. Use `crumbs web refresh ID` to revalidate an existing reference's URL. This checks the page, without changing the age or meaning of a finding.
-- The page cache keeps up to 64 responses, each at most 1 MiB. It honors max-age up to a day and uses ETag or Last-Modified for revalidation. Private, no-store, Set-Cookie and Vary responses bypass storage. Redirects, proxies, custom ports, IP literals and hosts without public IPv4 are unsupported. This is a conservative subset of HTTP caching. No browsing history or browser cookies are read.
+- The page cache keeps up to 64 responses, each at most 1 MiB. It honors max-age up to a day and uses ETag or Last-Modified for revalidation. Private, no-store, Set-Cookie and Vary responses bypass storage. Redirects, custom ports, IP literals and hosts without public IPv4 are unsupported unless explicitly routed through a configured proxy. This is a conservative subset of HTTP caching. No browsing history or browser cookies are read.
 
-## Optional MCP
+## Proxy configuration
 
-Start `crumbs mcp` over stdio from the intended checkout. Configure one process per checkout and verify its working directory. It exposes `crumbs_find`, `crumbs_show`, `crumbs_save`, `crumbs_handoff`, `crumbs_resume` and offline `crumbs_web`. Destructive commands and live retrieval remain CLI-only.
+All outbound network calls (`crumbs web fetch`, `crumbs web refresh`, `crumbs web search --online`) and child subprocesses (`git`, `curl`, `daedra`, and MCP child commands) share a unified proxy configuration.
+
+- Global CLI flags: `--proxy <URL>` and `--no-proxy <LIST>` (accepted before or after subcommands, before `--`).
+- Supported proxy schemes: `http`, `https`, `socks`, `socks4`, `socks4a`, `socks5`, `socks5h`.
+- Environment variables (matched case-insensitively): `MCP_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`, and `NO_PROXY`.
+- Precedence: `--proxy` overrides all proxy environment variables; `MCP_PROXY` takes precedence over scheme-specific proxy variables; `--no-proxy` overrides `NO_PROXY` / `no_proxy`.
+- Override warnings: when both `--proxy` and any proxy environment variable are set, or when both `--no-proxy` and `NO_PROXY` / `no_proxy` are set, `crumbs` prints a credential-redacted warning to `stderr` (never `stdout`) so JSON and MCP stdio streams stay clean.
+
+```sh
+crumbs --proxy http://proxy.example.com:8080 --no-proxy localhost,127.0.0.1 web fetch https://docs.rs/
+MCP_PROXY=socks5h://127.0.0.1:1080 crumbs mcp --transport stdio
+```
+
+## Hosting modes (CLI, MCP stdio, MCP Streamable HTTP)
+
+### CLI
+
+Run `crumbs` directly inside any Git checkout for local memory, handoffs, and web reference commands.
+
+### MCP stdio
+
+Start `crumbs mcp` (or `crumbs mcp --transport stdio`) over stdio from the intended checkout. Configure one process per checkout and verify its working directory. It exposes `crumbs_find`, `crumbs_show`, `crumbs_save`, `crumbs_handoff`, `crumbs_resume` and offline `crumbs_web`. Destructive commands and live retrieval remain CLI-only.
 
 ```json
 {"mcpServers":{"crumbs":{"command":"crumbs","args":["mcp"],"env":{"CRUMBS_AGENT":"example-client"}}}}
+```
+
+### MCP Streamable HTTP
+
+Start `crumbs` as a Streamable HTTP MCP server exposing `/mcp` and `/health`:
+
+```sh
+crumbs mcp --transport http --host 127.0.0.1 --port 8080 --api-key "$MCP_API_KEY"
+```
+
+- `--transport stdio|http` (default `stdio`; switches to `http` automatically when `--host`, `--port`, or `--api-key` is supplied).
+- `--host <HOST>` / `MCP_HOST` (default `127.0.0.1`).
+- `--port <PORT>` / `MCP_PORT` (default `8080`).
+- `--api-key <KEY>` / `MCP_API_KEY` (optional). When set, `/mcp` requires `Authorization: Bearer <KEY>` or `X-API-Key: <KEY>` while `/health` remains unauthenticated for liveness probes.
+
+### Docker (multi-arch OCI)
+
+Build a multi-arch (`linux/amd64`, `linux/arm64`) image with Buildx or a local image with `docker build`:
+
+```sh
+docker buildx build --platform linux/amd64,linux/arm64 -t pass-the-crumbs:latest .
+docker run --rm -p 8080:8080 \
+  -e MCP_API_KEY=replace-me \
+  -v "$PWD:/workspace" \
+  -v crumbs-data:/data/crumbs \
+  pass-the-crumbs:latest
+```
+
+To run MCP over stdio inside Docker:
+
+```sh
+docker run --rm -i \
+  -v "$PWD:/workspace" \
+  -v crumbs-data:/data/crumbs \
+  pass-the-crumbs:latest mcp --transport stdio
+```
+
+### Apple Container
+
+Build and run the same `Dockerfile` with Apple's `container` CLI on macOS:
+
+```sh
+container build --tag pass-the-crumbs:latest .
+container run --rm --publish 8080:8080 \
+  --env MCP_API_KEY=replace-me \
+  --volume "$PWD:/workspace" \
+  --volume "$HOME/.local/share/pass-the-crumbs-container:/data/crumbs" \
+  pass-the-crumbs:latest
 ```
 
 ## Upgrade and maintenance

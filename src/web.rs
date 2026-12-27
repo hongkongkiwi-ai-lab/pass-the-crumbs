@@ -16,13 +16,20 @@ pub fn url(s: &str) -> Result<url::Url> {
     );
     Ok(u)
 }
-pub fn search(db: &mut Connection, query: &str, now: i64) -> Result<()> {
+pub fn search(
+    db: &mut Connection,
+    query: &str,
+    now: i64,
+    proxy: &proxy::ProxyConfig,
+) -> Result<()> {
     ensure!(
         !query.starts_with('-') && !query.is_empty(),
         "Missing search query"
     );
-    let out = Command::new("daedra")
-        .args(["--format", "json", "search", query, "--num-results", "5"])
+    let mut cmd = Command::new("daedra");
+    cmd.args(["--format", "json", "search", query, "--num-results", "5"]);
+    proxy.apply_to_command(&mut cmd);
+    let out = cmd
         .output()
         .context("Install daedra to enable live search")?;
     ensure!(out.status.success(), "Daedra search failed");
@@ -63,6 +70,7 @@ pub fn fetch(
     now: i64,
     budget: usize,
     as_json: bool,
+    proxy: &proxy::ProxyConfig,
 ) -> Result<()> {
     use std::net::{IpAddr, ToSocketAddrs};
     let u = url(link)?;
@@ -114,46 +122,48 @@ pub fn fetch(
         count(db, "page_hits", 1);
         return emit(body, "cached");
     }
-    let addr = (host, 443)
-        .to_socket_addrs()?
-        .find_map(|addr| match addr.ip() {
-            IpAddr::V4(ip)
-                if !ip.is_private()
-                    && !ip.is_loopback()
-                    && !ip.is_documentation()
-                    && !ip.is_link_local()
-                    && !matches!(
-                        ip.octets(),
-                        [0, ..]
-                            | [100, 64..=127, ..]
-                            | [192, 0, 0, ..]
-                            | [192, 88, 99, ..]
-                            | [198, 18..=19, ..]
-                            | [224..=255, ..]
-                    ) =>
-            {
-                Some(ip)
-            }
-            _ => None,
-        })
-        .context("No public IPv4 address")?;
     let mut cmd = Command::new("curl");
     cmd.args([
         "-q",
         "--silent",
         "--show-error",
-        "--noproxy",
-        "*",
         "--max-time",
         "15",
         "--max-filesize",
         "1048576",
         "--proto",
         "=https",
-        "--resolve",
-        &format!("{host}:443:{addr}"),
         "--include",
     ]);
+    if let Some(proxy_url) = proxy.proxy_for_url(u.as_str()) {
+        proxy.apply_to_command(&mut cmd);
+        cmd.args(["--suppress-connect-headers", "--proxy", &proxy_url]);
+    } else {
+        let addr = (host, 443)
+            .to_socket_addrs()?
+            .find_map(|addr| match addr.ip() {
+                IpAddr::V4(ip)
+                    if !ip.is_private()
+                        && !ip.is_loopback()
+                        && !ip.is_documentation()
+                        && !ip.is_link_local()
+                        && !matches!(
+                            ip.octets(),
+                            [0, ..]
+                                | [100, 64..=127, ..]
+                                | [192, 0, 0, ..]
+                                | [192, 88, 99, ..]
+                                | [198, 18..=19, ..]
+                                | [224..=255, ..]
+                        ) =>
+                {
+                    Some(ip)
+                }
+                _ => None,
+            })
+            .context("No public IPv4 address")?;
+        cmd.args(["--noproxy", "*", "--resolve", &format!("{host}:443:{addr}")]);
+    }
     if let Some((_, tag, modified, _)) = &old {
         for (name, v) in [("If-None-Match", tag), ("If-Modified-Since", modified)] {
             if !v.is_empty() && safe(v) {
