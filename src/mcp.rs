@@ -481,7 +481,7 @@ mod tests {
             async fn raw_http(addr: SocketAddr, req: &str) -> String {
                 let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
                 stream.write_all(req.as_bytes()).await.unwrap();
-                stream.shutdown().await.unwrap();
+                stream.flush().await.unwrap();
                 let mut buf = Vec::new();
                 stream.read_to_end(&mut buf).await.unwrap();
                 String::from_utf8_lossy(&buf).into_owned()
