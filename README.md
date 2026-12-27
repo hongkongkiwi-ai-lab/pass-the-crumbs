@@ -1,13 +1,18 @@
+![Agents  /  Git · Project memory](.github/readme.svg)
+
 # Pass the Crumbs
 
 [![CI](https://github.com/hongkongkiwi-ai-lab/pass-the-crumbs/actions/workflows/ci.yml/badge.svg)](https://github.com/hongkongkiwi-ai-lab/pass-the-crumbs/actions/workflows/ci.yml)
 [![Crate](https://img.shields.io/crates/v/pass-the-crumbs)](https://crates.io/crates/pass-the-crumbs)
 [![Release](https://img.shields.io/github/v/release/hongkongkiwi-ai-lab/pass-the-crumbs)](https://github.com/hongkongkiwi-ai-lab/pass-the-crumbs/releases)
 
-**Leave breadcrumbs for your next coding agent.** Save a fact alongside the files that support it. The next agent can find it while those files still match, even in a different Git worktree.
+**Save a fact with the files that support it. Another agent can find it in any worktree where those files still match.**
+
+[Install](#install) · [Connect an agent](#connect-your-agents) · [Hand off work](#hand-work-to-another-agent) · [Storage](#storage-and-trust)
+
+Try this from a checkout of Pass the Crumbs after installing `crumbs`.
 
 ```sh
-# Run from this repository
 crumbs save 'The lookup benchmark includes CLI startup' benches/lookup.rs
 crumbs find benchmark
 # #1 v1 [fact cli current 2s ago, abc1234 benches/lookup.rs] The lookup benchmark includes CLI startup
