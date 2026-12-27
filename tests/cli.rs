@@ -336,3 +336,60 @@ fn public_cache_reuses_fresh_pages_offline() {
         "[cached] fixture"
     );
 }
+
+#[test]
+fn cli_proxy_override_warns_redacted_on_stderr_only() {
+    let d = fixture();
+    let p = d.path().join("repo");
+    let out = Command::new(env!("CARGO_BIN_EXE_crumbs"))
+        .current_dir(&p)
+        .env("CRUMBS_DIR", d.path().join("data"))
+        .env("HTTPS_PROXY", "http://envuser:envsecret@env.proxy:3128")
+        .env("NO_PROXY", "env.local")
+        .args([
+            "--proxy",
+            "http://cliuser:clisecret@cli.proxy:8080",
+            "--no-proxy",
+            "cli.local",
+            "doctor",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    // stdout must remain valid JSON with no warning text
+    let _: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert!(!stdout.contains("warning:"));
+    // stderr must contain redacted warnings and never leak credentials
+    assert!(stderr.contains("warning: --proxy"));
+    assert!(stderr.contains("warning: --no-proxy"));
+    assert!(stderr.contains("***:***@cli.proxy:8080"));
+    assert!(stderr.contains("***:***@env.proxy:3128"));
+    assert!(!stderr.contains("clisecret"));
+    assert!(!stderr.contains("envsecret"));
+    assert!(!stderr.contains("cliuser"));
+    assert!(!stderr.contains("envuser"));
+
+    // No warning when only CLI flag is set and proxy env vars are absent
+    let out_no_warn = Command::new(env!("CARGO_BIN_EXE_crumbs"))
+        .current_dir(&p)
+        .env("CRUMBS_DIR", d.path().join("data"))
+        .env_remove("MCP_PROXY")
+        .env_remove("HTTP_PROXY")
+        .env_remove("http_proxy")
+        .env_remove("HTTPS_PROXY")
+        .env_remove("https_proxy")
+        .env_remove("ALL_PROXY")
+        .env_remove("all_proxy")
+        .env_remove("SOCKS_PROXY")
+        .env_remove("socks_proxy")
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .args(["--proxy", "http://cli.proxy:8080", "doctor"])
+        .output()
+        .unwrap();
+    assert!(out_no_warn.status.success());
+    assert!(String::from_utf8(out_no_warn.stderr).unwrap().is_empty());
+}

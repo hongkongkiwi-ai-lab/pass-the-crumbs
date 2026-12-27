@@ -5,12 +5,15 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
+    sync::OnceLock,
     time::{SystemTime, UNIX_EPOCH},
 };
 type Sources = BTreeMap<String, String>;
 mod mcp;
+mod proxy;
 mod store;
 mod web;
+static PROXY: OnceLock<proxy::ProxyConfig> = OnceLock::new();
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -68,14 +71,17 @@ fn open_db(scope: &Path, kind: &str) -> Result<Connection> {
     Ok(db)
 }
 fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
-        .current_dir(dir)
+    let mut cmd = Command::new("git");
+    cmd.current_dir(dir)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .args(args)
-        .output()?;
+        .args(args);
+    if let Some(proxy_cfg) = PROXY.get() {
+        proxy_cfg.apply_to_command(&mut cmd);
+    }
+    let out = cmd.output()?;
     ensure!(
         out.status.success(),
         "Run inside a Git worktree with tracked sources"
@@ -114,13 +120,16 @@ fn safe(s: &str) -> bool {
 }
 
 fn tracked(root: &Path) -> Result<BTreeSet<String>> {
-    let out = Command::new("git")
-        .args(["ls-files", "-z", "--cached"])
+    let mut cmd = Command::new("git");
+    cmd.args(["ls-files", "-z", "--cached"])
         .current_dir(root)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_INDEX_FILE")
-        .output()?;
+        .env_remove("GIT_INDEX_FILE");
+    if let Some(proxy_cfg) = PROXY.get() {
+        proxy_cfg.apply_to_command(&mut cmd);
+    }
+    let out = cmd.output()?;
     ensure!(out.status.success(), "Cannot list tracked paths");
     Ok(out
         .stdout
@@ -182,7 +191,8 @@ fn expiry(kind: &str, now: i64) -> Result<i64> {
     Ok(now + life)
 }
 fn main() -> Result<()> {
-    let mut a: Vec<_> = env::args().skip(1).collect();
+    let raw_args: Vec<_> = env::args().skip(1).collect();
+    let (cli_proxy, cli_no_proxy, mut a) = proxy::extract_global_flags(raw_args)?;
     if a.is_empty() || matches!(a[0].as_str(), "help" | "-h" | "--help") {
         print!("{HELP}");
         return Ok(());
@@ -191,8 +201,11 @@ fn main() -> Result<()> {
         println!("crumbs {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    let proxy_cfg = proxy::ProxyConfig::from_env(cli_proxy, cli_no_proxy)?;
+    proxy_cfg.emit_warnings();
+    let _ = PROXY.set(proxy_cfg.clone());
     if a[0] == "mcp" {
-        return mcp::serve();
+        return mcp::serve(&a[1..], &proxy_cfg);
     }
     ensure!(
         a.iter().all(|s| s.len() <= 1800 && safe(s)),
@@ -346,7 +359,15 @@ fn main() -> Result<()> {
             } else {
                 a[2].clone()
             };
-            web::fetch(&db, &link, a[1] == "refresh", now, budget, json_out)?;
+            web::fetch(
+                &db,
+                &link,
+                a[1] == "refresh",
+                now,
+                budget,
+                json_out,
+                &proxy_cfg,
+            )?;
         }
         ("save", 3..=10) | ("replace", 5..=12) | ("web", 4) | ("handoff", 2..=10) => {
             let mut n = Note {
@@ -466,7 +487,7 @@ fn main() -> Result<()> {
                     .iter()
                     .any(|n| n.query == query && n.expires > now && n.group() == "web")
             {
-                web::search(&mut db, query, now)?;
+                web::search(&mut db, query, now, &proxy_cfg)?;
                 items = list(&db, "")?;
             }
             let mut related: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
