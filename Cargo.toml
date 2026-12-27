@@ -31,7 +31,7 @@ url = "2"
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
 rmcp = { version = "3.16", default-features = false, features = ["macros", "server", "transport-io", "transport-streamable-http-server"] }
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "io-std", "net", "process", "signal"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "io-std", "net", "process", "signal", "time"] }
 tokio-util = "0.7"
 httpdate = "1"
 
