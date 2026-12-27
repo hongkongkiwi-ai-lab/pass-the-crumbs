@@ -9,7 +9,7 @@ repository = "https://github.com/hongkongkiwi-ai-lab/pass-the-crumbs"
 readme = "README.md"
 keywords = ["cli", "git", "agents", "memory", "sqlite"]
 categories = ["command-line-utilities", "development-tools"]
-include = ["src/**", "tests/**", "benches/**", "skills/**", "LICENSE", "README.md", "CHANGELOG.md", "SECURITY.md", "CONTRIBUTING.md", "Cargo.*"]
+include = ["src/**", "tests/**", "benches/**", "skills/**", "SKILL.md", "LICENSE", "README.md", "CHANGELOG.md", "SECURITY.md", "CONTRIBUTING.md", "Cargo.*"]
 
 [[bin]]
 name = "crumbs"
